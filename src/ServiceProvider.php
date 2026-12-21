@@ -20,6 +20,7 @@ use Goldnead\StatamicOffers\Models\Offer;
 use Goldnead\StatamicOffers\Query\Scopes\Filters\CouponActive;
 use Goldnead\StatamicOffers\Query\Scopes\Filters\CouponLive;
 use Goldnead\StatamicOffers\Query\Scopes\Filters\OfferSlot;
+use Goldnead\StatamicOffers\Support\CouponUses;
 use Goldnead\StatamicOffers\Support\DefaultBoxAudience;
 use Goldnead\StatamicOffers\Support\OfferHandle;
 use Goldnead\StatamicOffers\Support\SeatPools;
@@ -27,6 +28,7 @@ use Goldnead\StatamicOffers\Support\Settings;
 use Goldnead\StatamicOffers\Support\Setup;
 use Goldnead\StatamicPayments\Cp\SuiteNav;
 use Goldnead\StatamicPayments\Integrations\EntitlementsBridge;
+use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Support\Catalogue;
 use Illuminate\Support\Facades\Log;
 use Statamic\Actions\Action;
@@ -170,6 +172,8 @@ class ServiceProvider extends AddonServiceProvider
         // Ausdruecklich, aus demselben Grund wie `$routes`: der Namensraum der
         // Elternklasse loest ueber das Manifest auf.
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'statamic-offers');
+
+        Payment::created([app(CouponUses::class), 'claimCart']);
 
         $this->bootUtilities();
         $this->bootNavigation();

@@ -229,6 +229,10 @@ class CouponsController extends CpController
             $this->checkExactlyOneDiscount($validator, $request);
             $this->checkCodeIsFree($validator, $request, $coupon);
 
+            if ($request->input('applies_to') === Coupon::APPLIES_CART && $request->input('offers')) {
+                $validator->errors()->add('offers', __('statamic-offers::messages.coupon_cart_no_offers'));
+            }
+
             // Eine Wiederholung ohne Anzahl ist keine Anweisung. Gespeichert
             // haette sie still wie „nur die erste Zahlung" gewirkt.
             if ($request->input('duration') === Coupon::DURATION_REPEATING && ! $request->filled('duration_cycles')) {
@@ -470,6 +474,7 @@ class CouponsController extends CpController
             'field_applies_to' => __('statamic-offers::messages.coupon_field_applies_to'),
             'applies_order' => __('statamic-offers::messages.coupon_applies_order'),
             'applies_main' => __('statamic-offers::messages.coupon_applies_main'),
+            'applies_cart' => __('statamic-offers::messages.coupon_applies_cart'),
             'applies_bumps' => __('statamic-offers::messages.coupon_applies_bumps'),
             'field_funnel_wide' => __('statamic-offers::messages.coupon_field_funnel_wide'),
             'field_funnel_wide_help' => __('statamic-offers::messages.coupon_field_funnel_wide_help'),

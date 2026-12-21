@@ -30,7 +30,7 @@ use Illuminate\Support\Facades\DB;
  * @property bool $active
  * @property string|null $duration — `once`, `repeating` oder `forever`.
  * @property int|null $duration_cycles — bei `repeating`: fuer wie viele Zahlungen, die erste mitgezaehlt.
- * @property string|null $applies_to — `order`, `main` oder `bumps`.
+ * @property string|null $applies_to — `order`, `main`, `bumps` oder `cart`.
  * @property bool $funnel_wide
  * @property string|null $link_url
  */
@@ -53,6 +53,8 @@ class Coupon extends Model
 
     /** Nur die Bumps. */
     public const APPLIES_BUMPS = 'bumps';
+
+    public const APPLIES_CART = 'cart';
 
     protected $table = 'offer_coupons';
 
@@ -83,7 +85,7 @@ class Coupon extends Model
     /** @return list<string> */
     public static function scopes(): array
     {
-        return [self::APPLIES_ORDER, self::APPLIES_MAIN, self::APPLIES_BUMPS];
+        return [self::APPLIES_ORDER, self::APPLIES_MAIN, self::APPLIES_BUMPS, self::APPLIES_CART];
     }
 
     /** Codes are typed by people, so they are matched the way people type them. */
@@ -120,6 +122,10 @@ class Coupon extends Model
     /** Empty means every offer, which is the useful default for a campaign code. */
     public function appliesTo(Offer $offer): bool
     {
+        if ($this->scope() === self::APPLIES_CART) {
+            return false;
+        }
+
         $only = $this->offers ?? [];
 
         return $only === [] || in_array($offer->handle, $only, true);

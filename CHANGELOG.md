@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Shopping cart coupon scope and `CartCoupon::quote()` for catalogue lines. Pass the cart currency as the third argument. Quotes return the uppercase currency, exclude price-bound items and setup fees, and reject invalid amounts, quantities and integer overflow. Fixed discounts require matching currencies.
+- Cart coupons are claimed automatically when Payments creates a payment. Reusing the payment does not consume another use. Run the new migration before enabling cart coupons. Callers must not claim the coupon separately.
+
+### Changed
+
+- Offer coupons exclude price-bound bumps from their discount base. Requires statamic-payments ^1.34.
+
 ## 1.22.0 — 2026-11-18
 
 ### Changed
