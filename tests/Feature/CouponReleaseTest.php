@@ -5,13 +5,16 @@ namespace Goldnead\StatamicOffers\Tests\Feature;
 use Goldnead\StatamicOffers\Models\Coupon;
 use Goldnead\StatamicOffers\Models\Offer;
 use Goldnead\StatamicOffers\Support\Basket;
+use Goldnead\StatamicOffers\Support\CartCoupon;
 use Goldnead\StatamicOffers\Tests\TestCase;
 use Goldnead\StatamicPayments\Models\Payment;
 use Goldnead\StatamicPayments\Support\Checkout;
+use Goldnead\StatamicPayments\Support\Discount;
 use Goldnead\StatamicPayments\Support\Fulfilment;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -86,6 +89,68 @@ class CouponReleaseTest extends TestCase
             'gescheitert' => [Payment::STATUS_FAILED],
             'abgebrochen' => [Payment::STATUS_CANCELED],
         ];
+    }
+
+    #[Test]
+    public function stale_cart_discount_cannot_create_a_second_payment_at_the_limit(): void
+    {
+        Coupon::create(['code' => 'EINMAL', 'percent' => 10, 'active' => true,
+            'max_uses' => 1, 'applies_to' => Coupon::APPLIES_CART]);
+        $discount = new Discount('EINMAL', 120);
+        $checkout = app(Checkout::class);
+        $checkout->start(['begleit-cd'], ['email' => 'first@example.com'], null, $discount);
+
+        try {
+            $checkout->start(['begleit-cd'], ['email' => 'second@example.com'], null, $discount);
+            $this->fail('The last use was already taken.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('coupon', $exception->errors());
+        }
+
+        $this->assertSame(1, Payment::where('discount_code', 'EINMAL')->count());
+        $this->assertSame(1, $this->uses());
+    }
+
+    #[Test]
+    public function two_cart_checkouts_reusing_one_payment_consume_one_use(): void
+    {
+        Coupon::create(['code' => 'EINMAL', 'percent' => 10, 'active' => true,
+            'max_uses' => 2, 'applies_to' => Coupon::APPLIES_CART]);
+        $lines = [['handle' => 'begleit-cd', 'amount_cent' => 1200, 'quantity' => 1]];
+        $start = function (string $email) use ($lines): Payment {
+            $quote = CartCoupon::quote('EINMAL', $lines, 'EUR');
+            $discount = new Discount($quote['code'], $quote['discount_cent']);
+
+            return app(Checkout::class)->start(['begleit-cd'], ['email' => $email], null, $discount)->payment;
+        };
+
+        $first = $start('k@example.com');
+        $this->assertSame($first->id, $start('k@example.com')->id);
+        $this->assertSame(1, $this->uses());
+        $other = $start('other@example.com');
+        $this->assertSame(2, $this->uses());
+        $this->deliver($other, Payment::STATUS_CANCELED);
+        $this->deliver($first, Payment::STATUS_PAID);
+        $this->assertSame(1, $this->uses());
+    }
+
+    #[Test]
+    public function cart_payment_counts_once_even_with_duplicate_notifications(): void
+    {
+        Coupon::create(['code' => 'EINMAL', 'percent' => 10, 'active' => true,
+            'max_uses' => 1, 'applies_to' => Coupon::APPLIES_CART]);
+        $lines = [['handle' => 'begleit-cd', 'amount_cent' => 1200, 'quantity' => 1]];
+
+        foreach ([Payment::STATUS_CANCELED, Payment::STATUS_PAID] as $status) {
+            $quote = CartCoupon::quote('EINMAL', $lines, 'EUR');
+            $this->assertNotNull($quote);
+            $discount = new Discount($quote['code'], $quote['discount_cent']);
+            $payment = app(Checkout::class)->start(['begleit-cd'], ['email' => 'k@example.com'], null, $discount)->payment;
+            $this->deliver($payment, $status);
+            $this->assertSame($status === Payment::STATUS_PAID ? 1 : 0, $this->uses());
+        }
+
+        $this->assertNull(CartCoupon::quote('EINMAL', $lines, 'EUR'));
     }
 
     #[Test]

@@ -5,6 +5,7 @@ namespace Goldnead\StatamicOffers\Support;
 use Goldnead\StatamicOffers\Models\Coupon;
 use Goldnead\StatamicOffers\Models\Offer;
 use Goldnead\StatamicOffers\Offers;
+use Goldnead\StatamicPayments\Support\Catalogue;
 use Goldnead\StatamicPayments\Support\Discount;
 use Illuminate\Support\Facades\Log;
 
@@ -264,9 +265,24 @@ class Basket
     {
         return match ($coupon->scope()) {
             Coupon::APPLIES_MAIN => $this->mainCent(),
-            Coupon::APPLIES_BUMPS => $this->bumpsCent(),
-            default => $this->mainCent() + $this->bumpsCent(),
+            Coupon::APPLIES_CART => 0,
+            Coupon::APPLIES_BUMPS => $this->discountableBumpsCent(),
+            default => $this->mainCent() + $this->discountableBumpsCent(),
         };
+    }
+
+    private function discountableBumpsCent(): int
+    {
+        $catalogue = app(Catalogue::class);
+        $total = 0;
+
+        foreach ($this->bumps as $bump) {
+            if (! $catalogue->priceBound(['products' => $bump->productHandles()])) {
+                $total += (int) $bump->effectiveAmountCent();
+            }
+        }
+
+        return $total;
     }
 
     public function currency(): string
@@ -435,7 +451,7 @@ class Basket
             $spielraum = max(0, $this->chosenAmountCent - $this->offer->pwywMinCent());
 
             if ($coupon->scope() === Coupon::APPLIES_ORDER) {
-                $spielraum += $this->bumpsCent();
+                $spielraum += $base - $this->mainCent();
             }
 
             $off = min($off, $spielraum);

@@ -4,7 +4,9 @@ namespace Goldnead\StatamicOffers\Support;
 
 use Goldnead\StatamicOffers\Models\Coupon;
 use Goldnead\StatamicPayments\Models\Payment;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Der Zaehler `used_count` nach dem Ausgang einer Zahlung.
@@ -28,6 +30,36 @@ use Illuminate\Support\Facades\Schema;
  */
 class CouponUses
 {
+    /**
+     * Payments creates the row inside the checkout transaction. Reusing an
+     * open checkout skips creation. A lost race for the last use rolls the
+     * payment back before the gateway receives the discounted amount.
+     */
+    public function claimCart(Payment $payment): void
+    {
+        if (! $payment->discount_code || $this->isResumed($payment) || ! Schema::hasTable('offer_coupons')) {
+            return;
+        }
+
+        $coupon = $this->coupon($payment);
+        if ($coupon?->scope() !== Coupon::APPLIES_CART) {
+            return;
+        }
+
+        DB::transaction(function () use ($payment, $coupon) {
+            if (! DB::table('offer_cart_coupon_claims')->insertOrIgnore([
+                'payment_id' => $payment->getKey(),
+                'coupon_id' => $coupon->getKey(),
+            ])) {
+                return;
+            }
+
+            if (! $coupon->isLive() || ! $coupon->claim()) {
+                throw ValidationException::withMessages(['coupon' => __('statamic-offers::messages.coupon_cart_unavailable')]);
+            }
+        });
+    }
+
     /** Eine Zahlung ist ohne Geld zu Ende gegangen. */
     public function failed(Payment $payment): void
     {
@@ -45,7 +77,28 @@ class CouponUses
             return;
         }
 
+        if (Schema::hasTable('offer_cart_coupon_claims') && $this->releaseCart($payment)) {
+            return;
+        }
+
         $this->coupon($payment)?->release();
+    }
+
+    private function releaseCart(Payment $payment): bool
+    {
+        return DB::transaction(function () use ($payment) {
+            $claim = DB::table('offer_cart_coupon_claims')->where('payment_id', $payment->getKey());
+            $couponId = $claim->value('coupon_id');
+            if ($couponId === null) {
+                return false;
+            }
+
+            if ($claim->whereNull('released_at')->update(['released_at' => now()])) {
+                Coupon::find($couponId)?->release();
+            }
+
+            return true;
+        });
     }
 
     /**

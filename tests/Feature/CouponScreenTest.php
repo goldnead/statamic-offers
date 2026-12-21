@@ -56,6 +56,21 @@ class CouponScreenTest extends TestCase
     }
 
     #[Test]
+    public function cart_scope_can_be_saved_only_without_offer_restrictions(): void
+    {
+        Offer::create(['handle' => 'shirt', 'name' => 'Shirt', 'product' => 'begleit-cd', 'slot' => Offer::SLOT_STANDALONE, 'active' => true]);
+        $data = $this->valid(['applies_to' => 'cart']);
+        $this->actingAs($this->user())->post('/cp/utilities/coupons', $data)
+            ->assertSessionHasNoErrors();
+
+        $coupon = Coupon::findByCode('FRUEHLING');
+        $this->assertSame(Coupon::APPLIES_CART, $coupon->scope());
+        $this->patch('/cp/utilities/coupons/'.$coupon->id, $data + ['offers' => ['shirt']])
+            ->assertSessionHasErrors(['offers' => __('statamic-offers::messages.coupon_cart_no_offers')])
+            ->assertSessionDoesntHaveErrors('offers.0');
+    }
+
+    #[Test]
     public function a_user_without_the_permission_cannot_write(): void
     {
         $coupon = $this->coupon();

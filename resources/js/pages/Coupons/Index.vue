@@ -57,6 +57,7 @@ const scopes = computed(() => [
     { value: 'order', label: props.t.applies_order },
     { value: 'main', label: props.t.applies_main },
     { value: 'bumps', label: props.t.applies_bumps },
+    { value: 'cart', label: props.t.applies_cart },
 ]);
 
 /**
