@@ -209,4 +209,23 @@ class RevenueColumnTest extends TestCase
         OfferSales::forget();
         $this->assertSame(0, OfferSales::revenueCent($offer));
     }
+
+    #[Test]
+    public function a_later_refund_without_lines_falls_on_what_is_still_open(): void
+    {
+        $offer = $this->offer();
+        $payment = app(Checkout::class)->start('offer:upsell', ['email' => 'k@example.com'], shipping: new Shipping('dhl', 'DHL', 500, false))->payment;
+        $this->gateway->markPaid($payment->provider_id);
+        app(Fulfilment::class)->handle($payment->provider_id);
+        $postage = (int) $payment->items()->where('kind', 'shipping')->value('id');
+
+        app(Refunds::class)->record($payment->fresh(), 500, 're_1', [['payment_item_id' => $postage, 'quantity' => 1, 'amount_cent' => 500]]);
+        app(Refunds::class)->record($payment->fresh(), 600, 're_2');
+        OfferSales::forget();
+        $this->assertSame(600, OfferSales::revenueCent($offer));
+
+        app(Refunds::class)->record($payment->fresh(), 600, 're_3');
+        OfferSales::forget();
+        $this->assertSame(0, OfferSales::revenueCent($offer));
+    }
 }

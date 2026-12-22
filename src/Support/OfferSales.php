@@ -256,7 +256,7 @@ class OfferSales
             $columns[] = 'payments.refunded_cent';
         }
 
-        $verteilt = $netto ? self::assignedRefunds() : [];
+        $verteilt = $netto ? self::assignedRefunds($like) : [];
 
         foreach (self::paidLines()->where('payment_items.product', 'like', $like)->get($columns) as $row) {
             // Mit jedem Zusatz dem Angebot zugeordnet, siehe `unitsOf()`. Die
@@ -325,18 +325,23 @@ class OfferSales
             return $net;
         }
 
-        $share = ($assigned[(int) $row->item_id] ?? 0)
-            + (int) round(max(0, $refunded - array_sum($assigned)) * $net / $total);
+        $own = $assigned[(int) $row->item_id] ?? 0;
+        $open = $total - array_sum($assigned);
+
+        // The rest falls on what the assigned lines have left over.
+        $share = $own + ($open > 0
+            ? (int) round(max(0, $refunded - array_sum($assigned)) * max(0, $net - $own) / $open)
+            : 0);
 
         return max(0, $net - $share);
     }
 
     /**
-     * Refunds with line details, as payment => item => cent.
+     * Refunds with line details on orders with an offer, as payment => item => cent.
      *
      * @return array<int, array<int, int>>
      */
-    private static function assignedRefunds(): array
+    private static function assignedRefunds(string $like): array
     {
         // Line details arrived with payments 1.33.
         if (! Schema::hasColumns('payment_refunds', ['lines', 'reversed_at'])) {
@@ -345,7 +350,10 @@ class OfferSales
 
         $assigned = [];
 
-        foreach (DB::table('payment_refunds')->whereNull('reversed_at')->whereNotNull('lines')->get(['payment_id', 'lines']) as $refund) {
+        foreach (DB::table('payment_refunds')
+            ->whereNull('reversed_at')->whereNotNull('lines')
+            ->whereIn('payment_id', DB::table('payment_items')->where('product', 'like', $like)->select('payment_id'))
+            ->get(['payment_id', 'lines']) as $refund) {
             foreach (json_decode((string) $refund->lines, true, flags: JSON_THROW_ON_ERROR) as $line) {
                 $item = (int) $line['payment_item_id'];
                 $assigned[(int) $refund->payment_id][$item] = ($assigned[(int) $refund->payment_id][$item] ?? 0) + (int) $line['amount_cent'];
