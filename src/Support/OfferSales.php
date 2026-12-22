@@ -242,6 +242,8 @@ class OfferSales
         $karte = [];
 
         $columns = [
+            'payment_items.id as item_id',
+            'payment_items.payment_id',
             'payment_items.product',
             'payment_items.quantity',
             'payment_items.amount_cent as line_cent',
@@ -253,6 +255,8 @@ class OfferSales
             $columns[] = 'payment_items.discount_cent';
             $columns[] = 'payments.refunded_cent';
         }
+
+        $verteilt = $netto ? self::assignedRefunds($like) : [];
 
         foreach (self::paidLines()->where('payment_items.product', 'like', $like)->get($columns) as $row) {
             // Mit jedem Zusatz dem Angebot zugeordnet, siehe `unitsOf()`. Die
@@ -268,7 +272,7 @@ class OfferSales
 
             $karte[$handle] ??= ['sold' => 0, 'reserved' => 0, 'revenue' => []];
             $karte[$handle]['sold'] += $teile->countsAsSale() ? (int) $row->quantity : 0;
-            $karte[$handle]['revenue'][$currency] = ($karte[$handle]['revenue'][$currency] ?? 0) + self::netForLine($row, $netto);
+            $karte[$handle]['revenue'][$currency] = ($karte[$handle]['revenue'][$currency] ?? 0) + self::netForLine($row, $netto, $verteilt[$row->payment_id] ?? []);
         }
 
         $reserved = self::reservedLines()
@@ -296,12 +300,16 @@ class OfferSales
      * What one paid line brought in, after its discount and its share of a
      * refund.
      *
-     * The refund is apportioned by the line's net share of the payment total:
-     * a 10 € refund on a 100 € payment takes 10 % off every line. Rounded
+     * A refund payments assigned to lines comes off exactly those, so refunded
+     * postage costs the offer nothing. The rest (made at the provider) is
+     * apportioned by the line's net share of the payment total: a 10 € refund
+     * on a 100 € payment takes 10 % off every line. Rounded
      * per line, so a report over lines and a report over payments can differ
      * by a cent — a cent, and never a whole line.
+     *
+     * @param  array<int, int>  $assigned  refunded cent per payment item
      */
-    private static function netForLine(object $row, bool $netto): int
+    private static function netForLine(object $row, bool $netto, array $assigned): int
     {
         $net = (int) $row->line_cent * (int) $row->quantity;
 
@@ -317,9 +325,42 @@ class OfferSales
             return $net;
         }
 
-        $share = (int) round($refunded * $net / $total);
+        $own = $assigned[(int) $row->item_id] ?? 0;
+        $open = $total - array_sum($assigned);
+
+        // The rest falls on what the assigned lines have left over.
+        $share = $own + ($open > 0
+            ? (int) round(max(0, $refunded - array_sum($assigned)) * max(0, $net - $own) / $open)
+            : 0);
 
         return max(0, $net - $share);
+    }
+
+    /**
+     * Refunds with line details on orders with an offer, as payment => item => cent.
+     *
+     * @return array<int, array<int, int>>
+     */
+    private static function assignedRefunds(string $like): array
+    {
+        // Line details arrived with payments 1.33.
+        if (! Schema::hasColumns('payment_refunds', ['lines', 'reversed_at'])) {
+            return [];
+        }
+
+        $assigned = [];
+
+        foreach (DB::table('payment_refunds')
+            ->whereNull('reversed_at')->whereNotNull('lines')
+            ->whereIn('payment_id', DB::table('payment_items')->where('product', 'like', $like)->select('payment_id'))
+            ->get(['payment_id', 'lines']) as $refund) {
+            foreach (json_decode((string) $refund->lines, true, flags: JSON_THROW_ON_ERROR) as $line) {
+                $item = (int) $line['payment_item_id'];
+                $assigned[(int) $refund->payment_id][$item] = ($assigned[(int) $refund->payment_id][$item] ?? 0) + (int) $line['amount_cent'];
+            }
+        }
+
+        return $assigned;
     }
 
     /**
