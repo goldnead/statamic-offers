@@ -98,7 +98,8 @@ class Coupon extends Model
         return static::query()->whereRaw('LOWER(code) = ?', [mb_strtolower(trim($code))])->first();
     }
 
-    public function isLive(): bool
+    /** @param  int  $own  Uses the asking buyer's own open checkouts hold. They do not count against them. */
+    public function isLive(int $own = 0): bool
     {
         if (! $this->active) {
             return false;
@@ -112,7 +113,7 @@ class Coupon extends Model
             return false;
         }
 
-        if ($this->max_uses !== null && $this->used_count >= $this->max_uses) {
+        if ($this->max_uses !== null && $this->used_count - $own >= $this->max_uses) {
             return false;
         }
 
