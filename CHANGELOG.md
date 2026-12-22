@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.23.1 — 2026-12-22
+
+### Fixed
+
+- Offer revenue: a refund with line details (payments 1.33 or newer) comes off exactly those lines. Before, refunded postage or a refunded second product also lowered the revenue of the offer. Refunds made at the provider without line details are spread evenly as before.
+
+### Upgrading
+
+- No migration, no new config key.
+
+## 1.23.0 — 2026-12-21
 
 ### Added
 

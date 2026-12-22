@@ -10,6 +10,7 @@ use Goldnead\StatamicPayments\Support\Checkout;
 use Goldnead\StatamicPayments\Support\Discount;
 use Goldnead\StatamicPayments\Support\Fulfilment;
 use Goldnead\StatamicPayments\Support\Refunds;
+use Goldnead\StatamicPayments\Support\Shipping;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
@@ -179,5 +180,33 @@ class RevenueColumnTest extends TestCase
             ->pluck('handle')->all();
 
         $this->assertSame(['upsell'], $handles);
+    }
+
+    #[Test]
+    public function a_refund_with_lines_comes_off_those_lines_only(): void
+    {
+        $offer = $this->offer();
+        $payment = app(Checkout::class)->start(
+            ['offer:upsell', 'noten-paket'],
+            ['email' => 'k@example.com'],
+            shipping: new Shipping('dhl', 'DHL', 500, false),
+        )->payment;
+        $this->gateway->markPaid($payment->provider_id);
+        app(Fulfilment::class)->handle($payment->provider_id);
+
+        $refund = fn (string $reference, string $column, string $value, int $cent) => app(Refunds::class)->record(
+            $payment->fresh(), $cent, $reference,
+            [['payment_item_id' => (int) $payment->items()->where($column, $value)->value('id'), 'quantity' => 1, 'amount_cent' => $cent]],
+        );
+
+        // Refunded postage is none of the offer's business.
+        $this->assertTrue($refund('re_1', 'kind', 'shipping', 500));
+        OfferSales::forget();
+        $this->assertSame(1200, OfferSales::revenueCent($offer));
+
+        // The offer's own line, refunded in full.
+        $this->assertTrue($refund('re_2', 'product', 'offer:upsell', 1200));
+        OfferSales::forget();
+        $this->assertSame(0, OfferSales::revenueCent($offer));
     }
 }
