@@ -13,6 +13,16 @@
 
 - No migration, no new config key. Coupons saved before keep their stored moments and the day they show, also when they are saved again unchanged.
 
+## 1.24.0 — 2026-12-23
+
+### Fixed
+
+- A coupon with one use left was reported as used up to the buyer who had just started paying with it and turned back. `CartCoupon::quote()` takes the uses the same cart already holds as its fourth argument and does not count them. The caller closes the earlier checkout before it creates the new payment.
+
+### Upgrading
+
+- No migration, no new config key.
+
 ## 1.23.1 — 2026-12-22
 
 ### Fixed
