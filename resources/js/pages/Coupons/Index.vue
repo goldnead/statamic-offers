@@ -340,7 +340,7 @@ function generate() {
                                     :model-value="form.amount_cent"
                                     type="number"
                                     min="1"
-                                    :append="form.currency || currency"
+                                    :append="t.unit_cent"
                                     @update:model-value="amountChanged($event === '' ? null : Number($event))"
                                 />
                             </Field>
@@ -517,7 +517,7 @@ function generate() {
                                     :model-value="batchForm.amount_cent"
                                     type="number"
                                     min="1"
-                                    :append="batchForm.currency || currency"
+                                    :append="t.unit_cent"
                                     @update:model-value="batchAmountChanged($event === '' ? null : Number($event))"
                                 />
                             </Field>

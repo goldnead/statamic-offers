@@ -12,7 +12,6 @@ use Goldnead\StatamicOffers\Support\Setup;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -64,7 +63,7 @@ class CouponsController extends CpController
             'generateUrl' => cp_route('utilities.coupons.generate'),
             // Named beside the date fields: a "valid until" typed without
             // knowing which clock it runs on ends a campaign hours early.
-            'timezone' => (string) config('app.timezone', 'UTC'),
+            'timezone' => Offers::displayTimezone(),
             'batch' => [
                 'maxCount' => CouponBatch::MAX_COUNT,
                 'maxPrefix' => CouponBatch::MAX_PREFIX,
@@ -161,8 +160,8 @@ class CouponsController extends CpController
                 'amount_cent' => isset($data['amount_cent']) ? (int) $data['amount_cent'] : null,
                 'currency' => $data['currency'] ?? null,
                 'offers' => (array) ($data['offers'] ?? []),
-                'starts_at' => $this->startOfDay($data['starts_at'] ?? null),
-                'ends_at' => $this->endOfDay($data['ends_at'] ?? null),
+                'starts_at' => Offers::dayStart($data['starts_at'] ?? null),
+                'ends_at' => Offers::dayEnd($data['ends_at'] ?? null),
                 'max_uses' => array_key_exists('max_uses', $data) && $data['max_uses'] !== null ? (int) $data['max_uses'] : null,
                 'active' => true,
             ]);
@@ -270,11 +269,11 @@ class CouponsController extends CpController
             (array) ($data['offers'] ?? []), 'is_string'
         )));
 
-        $data['starts_at'] = $this->startOfDay($data['starts_at'] ?? null);
+        $data['starts_at'] = Offers::dayStart($data['starts_at'] ?? null);
         // The last day counts in full. Stored as midnight it would mean "dead
         // from the first second of the day you wrote down", which is not what
         // anybody types into a field labelled "until".
-        $data['ends_at'] = $this->endOfDay($data['ends_at'] ?? null);
+        $data['ends_at'] = Offers::dayEnd($data['ends_at'] ?? null);
 
         return $data;
     }
@@ -334,16 +333,6 @@ class CouponsController extends CpController
         if ($existing && $existing->getKey() !== $coupon?->getKey()) {
             $validator->errors()->add('code', __('statamic-offers::messages.coupon_code_taken'));
         }
-    }
-
-    protected function startOfDay(?string $value): ?Carbon
-    {
-        return $value === null ? null : Carbon::parse($value)->startOfDay();
-    }
-
-    protected function endOfDay(?string $value): ?Carbon
-    {
-        return $value === null ? null : Carbon::parse($value)->endOfDay();
     }
 
     protected function json(FilteredRequest $request)
@@ -452,6 +441,7 @@ class CouponsController extends CpController
             'field_name_help' => __('statamic-offers::messages.coupon_field_name_help'),
             'field_percent' => __('statamic-offers::messages.coupon_field_percent'),
             'field_amount' => __('statamic-offers::messages.coupon_field_amount'),
+            'unit_cent' => __('statamic-offers::messages.unit_cent'),
             'field_discount_help' => __('statamic-offers::messages.coupon_field_discount_help'),
             'field_currency' => __('statamic-offers::messages.coupon_field_currency'),
             'field_currency_help' => __('statamic-offers::messages.coupon_field_currency_help'),
