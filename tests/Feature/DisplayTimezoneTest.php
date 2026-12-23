@@ -144,6 +144,38 @@ class DisplayTimezoneTest extends TestCase
         $this->assertSame('2026-09-01', $zeile['edit_values']['starts_at']);
         $this->assertSame('2026-09-30', $zeile['edit_values']['ends_at']);
         $this->assertStringContainsString('09/30/2026', $zeile['validity']);
+
+        // Nur der Name aendert sich: das Ende darf dabei nicht zwei Stunden vorruecken.
+        $coupon = Coupon::firstWhere('code', 'ALT');
+        $this->actingAs($user)->patch('/cp/utilities/coupons/'.$coupon->id, ['name' => 'Neuer Name'] + $zeile['edit_values'])
+            ->assertSessionHasNoErrors();
+        $coupon->refresh();
+
+        $this->assertSame('Neuer Name', $coupon->name);
+        $this->assertSame('2026-09-01 00:00:00', $coupon->starts_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-09-30 23:59:59', $coupon->ends_at->format('Y-m-d H:i:s'));
+    }
+
+    #[Test]
+    public function a_coupon_may_run_for_a_single_day(): void
+    {
+        $user = tap(User::make()->email('studio@example.com')->makeSuper())->save();
+
+        $this->actingAs($user)->post('/cp/utilities/coupons', [
+            'code' => 'EINTAG', 'percent' => 10, 'active' => true, 'starts_at' => '2026-09-30', 'ends_at' => '2026-09-30',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('2026-09-30 21:59:59', Coupon::firstWhere('code', 'EINTAG')->ends_at->format('Y-m-d H:i:s'));
+    }
+
+    #[Test]
+    public function the_command_refuses_a_day_that_is_none(): void
+    {
+        foreach ([['--from' => 'quatsch'], ['--until' => '2026-02-30'], ['--from' => '2026-09-02', '--until' => '2026-09-01']] as $tage) {
+            $this->artisan('offers:coupons:generate', ['--count' => 1, '--percent' => 10] + $tage)->assertExitCode(2);
+        }
+
+        $this->assertSame(0, Coupon::count());
     }
 
     /** @return array<string, mixed> */
