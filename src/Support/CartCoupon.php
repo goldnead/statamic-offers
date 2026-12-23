@@ -11,13 +11,15 @@ final class CartCoupon
      * Pass the discount to Payments. CouponUses claims it when the payment is created.
      *
      * @param  list<array{handle: string, amount_cent: int, quantity: int, price_bound?: bool, setup_fee?: bool}>  $lines
+     * @param  int  $own  Uses that open checkouts of the same cart already hold.
+     *                    Close those before the new payment is created: it claims a use again.
      * @return array{code: string, coupon_id: int, discount_cent: int, base_cent: int, currency: string}|null
      */
-    public static function quote(string $code, array $lines, string $currency): ?array
+    public static function quote(string $code, array $lines, string $currency, int $own = 0): ?array
     {
         $coupon = Coupon::findByCode($code);
 
-        if (! $coupon || ! $coupon->isLive() || $coupon->scope() !== Coupon::APPLIES_CART || $coupon->offers) {
+        if (! $coupon || ! $coupon->isLive($own) || $coupon->scope() !== Coupon::APPLIES_CART || $coupon->offers) {
             return null;
         }
 

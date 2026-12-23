@@ -39,6 +39,18 @@ class CartCouponTest extends TestCase
     }
 
     #[Test]
+    public function uses_held_by_the_same_cart_do_not_count_against_it(): void
+    {
+        $coupon = $this->coupon(['max_uses' => 2, 'used_count' => 2]);
+        $this->assertNull(CartCoupon::quote('SHOP', self::LINES, 'EUR'));
+        $this->assertSame('SHOP', CartCoupon::quote('SHOP', self::LINES, 'EUR', own: 1)['code']);
+
+        // Only the uses. An expired code stays expired.
+        $coupon->update(['ends_at' => now()->subDay()]);
+        $this->assertNull(CartCoupon::quote('SHOP', self::LINES, 'EUR', own: 1));
+    }
+
+    #[Test]
     public function invalid_lines_reject_the_entire_cart(): void
     {
         $this->coupon();
