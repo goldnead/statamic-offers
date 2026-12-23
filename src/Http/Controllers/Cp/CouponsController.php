@@ -2,6 +2,7 @@
 
 namespace Goldnead\StatamicOffers\Http\Controllers\Cp;
 
+use DateTimeInterface;
 use Goldnead\StatamicOffers\Http\Resources\Cp\CouponsCollection;
 use Goldnead\StatamicOffers\Models\Coupon;
 use Goldnead\StatamicOffers\Models\Offer;
@@ -12,7 +13,6 @@ use Goldnead\StatamicOffers\Support\Setup;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -64,7 +64,7 @@ class CouponsController extends CpController
             'generateUrl' => cp_route('utilities.coupons.generate'),
             // Named beside the date fields: a "valid until" typed without
             // knowing which clock it runs on ends a campaign hours early.
-            'timezone' => (string) config('app.timezone', 'UTC'),
+            'timezone' => Offers::displayTimezone(),
             'batch' => [
                 'maxCount' => CouponBatch::MAX_COUNT,
                 'maxPrefix' => CouponBatch::MAX_PREFIX,
@@ -138,7 +138,7 @@ class CouponsController extends CpController
             'offers.*' => ['string', Rule::exists('offers', 'handle')],
             'starts_at' => ['nullable', 'date'],
             'ends_at' => array_filter([
-                'nullable', 'date', $request->filled('starts_at') ? 'after:starts_at' : null,
+                'nullable', 'date', $request->filled('starts_at') ? 'after_or_equal:starts_at' : null,
             ]),
             // Nullable here means "no limit", which a batch has to ask for;
             // the form sends 1 unless somebody changes it.
@@ -161,8 +161,8 @@ class CouponsController extends CpController
                 'amount_cent' => isset($data['amount_cent']) ? (int) $data['amount_cent'] : null,
                 'currency' => $data['currency'] ?? null,
                 'offers' => (array) ($data['offers'] ?? []),
-                'starts_at' => $this->startOfDay($data['starts_at'] ?? null),
-                'ends_at' => $this->endOfDay($data['ends_at'] ?? null),
+                'starts_at' => Offers::dayStart($data['starts_at'] ?? null),
+                'ends_at' => Offers::dayEnd($data['ends_at'] ?? null),
                 'max_uses' => array_key_exists('max_uses', $data) && $data['max_uses'] !== null ? (int) $data['max_uses'] : null,
                 'active' => true,
             ]);
@@ -204,12 +204,12 @@ class CouponsController extends CpController
             'offers' => ['nullable', 'array'],
             'offers.*' => ['string', Rule::exists('offers', 'handle')],
             'starts_at' => ['nullable', 'date'],
-            // `after:starts_at` compares against a *field* only while that field
+            // `after_or_equal:starts_at` compares against a *field* only while that field
             // holds a date. With `starts_at` empty, Laravel reads the rule's
             // argument as a literal date string, fails to parse it, and refuses
             // every end date on a coupon that has no start.
             'ends_at' => array_filter([
-                'nullable', 'date', $request->filled('starts_at') ? 'after:starts_at' : null,
+                'nullable', 'date', $request->filled('starts_at') ? 'after_or_equal:starts_at' : null,
             ]),
             'max_uses' => ['nullable', 'integer', 'min:1'],
             'active' => ['boolean'],
@@ -270,13 +270,26 @@ class CouponsController extends CpController
             (array) ($data['offers'] ?? []), 'is_string'
         )));
 
-        $data['starts_at'] = $this->startOfDay($data['starts_at'] ?? null);
+        $data['starts_at'] = $this->sameDay($coupon?->starts_at, $data['starts_at'] ?? null)
+            ?? Offers::dayStart($data['starts_at'] ?? null);
         // The last day counts in full. Stored as midnight it would mean "dead
         // from the first second of the day you wrote down", which is not what
         // anybody types into a field labelled "until".
-        $data['ends_at'] = $this->endOfDay($data['ends_at'] ?? null);
+        $data['ends_at'] = $this->sameDay($coupon?->ends_at, $data['ends_at'] ?? null)
+            ?? Offers::dayEnd($data['ends_at'] ?? null);
 
         return $data;
+    }
+
+    /**
+     * The stored moment, when the form sent back the day it was shown.
+     *
+     * A coupon from before 1.23.2 holds its day in the application's timezone.
+     * Renaming it must not move its end by two hours.
+     */
+    protected function sameDay(?DateTimeInterface $stored, ?string $day): ?DateTimeInterface
+    {
+        return $stored !== null && $day !== null && Offers::dayOf($stored)?->toDateString() === $day ? $stored : null;
     }
 
     /**
@@ -334,16 +347,6 @@ class CouponsController extends CpController
         if ($existing && $existing->getKey() !== $coupon?->getKey()) {
             $validator->errors()->add('code', __('statamic-offers::messages.coupon_code_taken'));
         }
-    }
-
-    protected function startOfDay(?string $value): ?Carbon
-    {
-        return $value === null ? null : Carbon::parse($value)->startOfDay();
-    }
-
-    protected function endOfDay(?string $value): ?Carbon
-    {
-        return $value === null ? null : Carbon::parse($value)->endOfDay();
     }
 
     protected function json(FilteredRequest $request)
@@ -452,6 +455,7 @@ class CouponsController extends CpController
             'field_name_help' => __('statamic-offers::messages.coupon_field_name_help'),
             'field_percent' => __('statamic-offers::messages.coupon_field_percent'),
             'field_amount' => __('statamic-offers::messages.coupon_field_amount'),
+            'unit_cent' => __('statamic-offers::messages.unit_cent'),
             'field_discount_help' => __('statamic-offers::messages.coupon_field_discount_help'),
             'field_currency' => __('statamic-offers::messages.coupon_field_currency'),
             'field_currency_help' => __('statamic-offers::messages.coupon_field_currency_help'),

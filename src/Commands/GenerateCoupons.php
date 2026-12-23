@@ -3,9 +3,10 @@
 namespace Goldnead\StatamicOffers\Commands;
 
 use Goldnead\StatamicOffers\Models\Offer;
+use Goldnead\StatamicOffers\Offers;
 use Goldnead\StatamicOffers\Support\CouponBatch;
 use Illuminate\Console\Command;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
 use RuntimeException;
 use Statamic\Console\RunsInPlease;
 
@@ -27,8 +28,8 @@ class GenerateCoupons extends Command
         {--amount= : Discount in minor units (either this or --percent)}
         {--currency= : Currency of a fixed amount, e.g. EUR}
         {--offer=* : Restrict to these offer handles; none means every offer}
-        {--from= : Valid from this day (Y-m-d), in the app timezone}
-        {--until= : Valid until the end of this day (Y-m-d), in the app timezone}
+        {--from= : Valid from this day (Y-m-d), in the display timezone}
+        {--until= : Valid until the end of this day (Y-m-d), in the display timezone}
         {--max-uses=1 : Uses per code; 0 for no limit}
         {--name= : Name pattern; the placeholders n and code, each in curly braces, become the running number and the code}';
 
@@ -88,6 +89,23 @@ class GenerateCoupons extends Command
             return self::INVALID;
         }
 
+        $from = $this->option('from') ?: null;
+        $until = $this->option('until') ?: null;
+
+        foreach (['--from' => $from, '--until' => $until] as $option => $day) {
+            if ($day !== null && ! Validator::make(['day' => $day], ['day' => 'date_format:Y-m-d'])->passes()) {
+                $this->components->error($option.' must be a day, written as YYYY-MM-DD.');
+
+                return self::INVALID;
+            }
+        }
+
+        if ($from !== null && $until !== null && $until < $from) {
+            $this->components->error('--until must not be before --from.');
+
+            return self::INVALID;
+        }
+
         try {
             $made = $this->batch->generate([
                 'count' => $count,
@@ -97,8 +115,8 @@ class GenerateCoupons extends Command
                 'amount_cent' => $amount === null || $amount === '' ? null : (int) $amount,
                 'currency' => $this->option('currency') ?: null,
                 'offers' => $offers,
-                'starts_at' => $this->option('from') ? Carbon::parse((string) $this->option('from'))->startOfDay() : null,
-                'ends_at' => $this->option('until') ? Carbon::parse((string) $this->option('until'))->endOfDay() : null,
+                'starts_at' => Offers::dayStart($from),
+                'ends_at' => Offers::dayEnd($until),
                 'max_uses' => $maxUses > 0 ? $maxUses : null,
                 'name' => $this->option('name'),
             ]);
@@ -112,7 +130,7 @@ class GenerateCoupons extends Command
             $this->line($coupon->code);
         }
 
-        $this->components->info(sprintf('%d coupon(s) generated. Times are in %s.', $made->count(), (string) config('app.timezone', 'UTC')));
+        $this->components->info(sprintf('%d coupon(s) generated. Times are in %s.', $made->count(), Offers::displayTimezone()));
 
         return self::SUCCESS;
     }

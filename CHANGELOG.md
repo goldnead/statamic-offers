@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Coupons: "valid from" and "valid until" are days in Statamic's display timezone, in the form, in a batch and in `offers:coupons:generate`. Before, they were days in `app.timezone`, so in Berlin a coupon "until 30 September" still worked until 2 a.m. on 1 October.
+- Coupons may run for a single day (same day in both fields).
+- The amount field of a coupon says that it takes cents.
+- `offers:coupons:generate` refuses a `--from` or `--until` that is not a day, and an end before the start.
+
+### Upgrading
+
+- No migration, no new config key. Coupons saved before keep their stored moments and the day they show, also when they are saved again unchanged.
+
 ## 1.24.0 — 2026-12-23
 
 ### Fixed

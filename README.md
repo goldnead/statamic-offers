@@ -157,7 +157,8 @@ empty offer.
 6 to 12 characters from an alphabet without `0`/`O`/`1`/`I`/`l`, one use each unless you say
 otherwise, and the same discount, window and offer list a single coupon has. All of them are made in
 one transaction: a code that collides is retried, and ten misses in a row abort the whole batch
-rather than leaving ninety-three. The dates are in the application's timezone, and the form says so.
+rather than leaving ninety-three. The dates are days in Statamic's display timezone (the
+application's where none is set), and the form says so.
 
 From the terminal, with the same options:
 

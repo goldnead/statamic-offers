@@ -206,7 +206,7 @@ class CouponScreenTest extends TestCase
     #[Test]
     public function an_end_date_without_a_start_date_is_allowed(): void
     {
-        // `after:starts_at` reads its argument as a literal date once
+        // `after_or_equal:starts_at` reads its argument as a literal date once
         // `starts_at` is empty, and would then refuse every end date on a
         // coupon that simply has no start.
         $this->actingAs($this->user())

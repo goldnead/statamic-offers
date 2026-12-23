@@ -260,6 +260,48 @@ final class Offers
         return $moment === null ? null : Carbon::instance($moment)->setTimezone(self::displayTimezone())->format($format);
     }
 
+    /** Der Anfang eines getippten Tages auf der Uhr der Anzeige-Zeitzone, als Zeitpunkt der Anwendung. */
+    public static function dayStart(?string $day): ?Carbon
+    {
+        return self::dayEdge($day, 'startOfDay');
+    }
+
+    /** Das Ende eines getippten Tages: „bis 30.09." zählt den 30.09. ganz. */
+    public static function dayEnd(?string $day): ?Carbon
+    {
+        return self::dayEdge($day, 'endOfDay');
+    }
+
+    private static function dayEdge(?string $day, string $edge): ?Carbon
+    {
+        if ($day === null || trim($day) === '') {
+            return null;
+        }
+
+        return Carbon::parse($day, self::displayTimezone())->{$edge}()->setTimezone((string) config('app.timezone', 'UTC'));
+    }
+
+    /**
+     * Der Tag, den {@see self::dayStart()} oder {@see self::dayEnd()} gespeichert hat, in der Anzeige-Zeitzone.
+     *
+     * Bis 1.23.1 wurde der Tag in der Zeitzone der Anwendung gespeichert. Diese
+     * Zeilen erkennt man an 00:00:00 und 23:59:59 in `app.timezone`; so ein
+     * Wert entsteht heute nur, wenn beide Zonen gleich gehen. Sie behalten den
+     * Tag, der getippt wurde, sonst stünde aus „bis 30.09." jetzt der 01.10. da.
+     */
+    public static function dayOf(?\DateTimeInterface $moment): ?Carbon
+    {
+        if ($moment === null) {
+            return null;
+        }
+
+        $day = Carbon::instance($moment)->setTimezone((string) config('app.timezone', 'UTC'));
+
+        return in_array($day->format('H:i:s'), ['00:00:00', '23:59:59'], true)
+            ? $day
+            : $day->setTimezone(self::displayTimezone());
+    }
+
     /**
      * Ein Inhalts-Kasten fuer diesen Besucher, oder null (zeig nichts).
      *

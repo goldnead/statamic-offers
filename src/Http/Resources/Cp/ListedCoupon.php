@@ -3,6 +3,7 @@
 namespace Goldnead\StatamicOffers\Http\Resources\Cp;
 
 use Goldnead\StatamicOffers\Models\Coupon;
+use Goldnead\StatamicOffers\Offers;
 use Goldnead\StatamicOffers\Support\CpNumber;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Carbon;
@@ -59,8 +60,8 @@ class ListedCoupon extends JsonResource
                 // Day precision, because that is the precision the form offers.
                 // A round trip through the editor must not silently move the
                 // end of a campaign by a few hours.
-                'starts_at' => $this->starts_at?->format('Y-m-d'),
-                'ends_at' => $this->ends_at?->format('Y-m-d'),
+                'starts_at' => Offers::dayOf($this->starts_at)?->format('Y-m-d'),
+                'ends_at' => Offers::dayOf($this->ends_at)?->format('Y-m-d'),
                 'max_uses' => $this->max_uses,
                 'active' => $this->active,
                 'duration' => $this->resource->duration(),
@@ -107,8 +108,8 @@ class ListedCoupon extends JsonResource
      */
     protected function validity(): string
     {
-        $from = $this->starts_at;
-        $until = $this->ends_at;
+        $from = Offers::dayOf($this->starts_at);
+        $until = Offers::dayOf($this->ends_at);
 
         if (! $from && ! $until) {
             return __('statamic-offers::messages.coupon_validity_always');
