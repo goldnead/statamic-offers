@@ -50,7 +50,7 @@ class OfferAcceptance
                 continue;
             }
 
-            $this->countOnce($payment, $offer);
+            $this->guarded(fn () => $this->countOnce($payment, $offer), 'acceptance count', $payment, $angebot);
 
             // Ausverkauft und die Link-Weiche: bemerkt vom Kauf, der sie
             // ausloest. Nie auf Kosten des Kaufs: wirft das hier, gibt
@@ -68,13 +68,13 @@ class OfferAcceptance
      */
     protected function countOnce(Payment $payment, Offer $offer): void
     {
-        DB::transaction(function () use ($payment, $offer) {
+        $marke = DB::transaction(function () use ($payment, $offer): ?array {
             $frisch = Payment::query()->whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
             $marke = $frisch->meta['offers_counted'] ?? null;
             $gezaehlt = ($marke['payment'] ?? null) === $frisch->getKey() ? $marke['offers'] : [];
 
             if (in_array($offer->handle, $gezaehlt, true)) {
-                return;
+                return null;
             }
 
             $offer->recordAccepted();
@@ -83,9 +83,21 @@ class OfferAcceptance
             $frisch->meta = [...($frisch->meta ?? []), 'offers_counted' => $marke];
             $frisch->save();
 
-            // Auch am gereichten Modell: speichert ein späterer Zuhörer `meta`, bleibt die Marke.
-            $payment->meta = [...($payment->meta ?? []), 'offers_counted' => $marke];
+            return $marke;
         });
+
+        if ($marke === null) {
+            return;
+        }
+
+        // Auch am gereichten Modell: speichert ein späterer Zuhörer `meta`, bleibt die Marke. Das Modell gilt dadurch nicht als
+        // geändert, sonst schriebe sein nächstes `save()` sein altes `meta` über das, was andere inzwischen eingetragen haben.
+        $sauber = ! $payment->isDirty('meta');
+        $payment->meta = [...($payment->meta ?? []), 'offers_counted' => $marke];
+
+        if ($sauber) {
+            $payment->syncOriginalAttribute('meta');
+        }
     }
 
     protected function guarded(callable $moment, string $what, Payment $payment, ?string $offer = null): void
