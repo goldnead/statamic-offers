@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `accepted_count` counts a payment once. When payments delivered `PaymentPaid` again (because another listener had thrown), every redelivery added another acceptance.
+
 ## 1.24.1 — 2026-12-23
 
 ### Fixed
