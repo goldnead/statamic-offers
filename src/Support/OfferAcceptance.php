@@ -5,6 +5,7 @@ namespace Goldnead\StatamicOffers\Support;
 use Goldnead\StatamicOffers\Models\Offer;
 use Goldnead\StatamicPayments\Events\PaymentPaid;
 use Goldnead\StatamicPayments\Models\Payment;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -49,7 +50,7 @@ class OfferAcceptance
                 continue;
             }
 
-            $offer->recordAccepted();
+            $this->countOnce($payment, $offer);
 
             // Ausverkauft und die Link-Weiche: bemerkt vom Kauf, der sie
             // ausloest. Nie auf Kosten des Kaufs: wirft das hier, gibt
@@ -59,6 +60,32 @@ class OfferAcceptance
         }
 
         $this->guarded(fn () => $this->moments->couponOf($payment), 'coupon redeemed', $payment);
+    }
+
+    /**
+     * payments stellt „bezahlt" erneut zu, wenn ein anderer Zuhörer geworfen hat. Marke und Zähler entstehen in einer Transaktion.
+     * Die Marke trägt die Zahlungs-ID, weil `meta` auf Folgezahlungen kopiert wird.
+     */
+    protected function countOnce(Payment $payment, Offer $offer): void
+    {
+        DB::transaction(function () use ($payment, $offer) {
+            $frisch = Payment::query()->whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
+            $marke = $frisch->meta['offers_counted'] ?? null;
+            $gezaehlt = ($marke['payment'] ?? null) === $frisch->getKey() ? $marke['offers'] : [];
+
+            if (in_array($offer->handle, $gezaehlt, true)) {
+                return;
+            }
+
+            $offer->recordAccepted();
+
+            $marke = ['payment' => $frisch->getKey(), 'offers' => [...$gezaehlt, $offer->handle]];
+            $frisch->meta = [...($frisch->meta ?? []), 'offers_counted' => $marke];
+            $frisch->save();
+
+            // Auch am gereichten Modell: speichert ein späterer Zuhörer `meta`, bleibt die Marke.
+            $payment->meta = [...($payment->meta ?? []), 'offers_counted' => $marke];
+        });
     }
 
     protected function guarded(callable $moment, string $what, Payment $payment, ?string $offer = null): void

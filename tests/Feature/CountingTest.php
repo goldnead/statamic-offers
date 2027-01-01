@@ -3,7 +3,9 @@
 namespace Goldnead\StatamicOffers\Tests\Feature;
 
 use Goldnead\StatamicOffers\Models\Offer;
+use Goldnead\StatamicOffers\Support\OfferAcceptance;
 use Goldnead\StatamicOffers\Tests\TestCase;
+use Goldnead\StatamicPayments\Events\PaymentPaid;
 use Goldnead\StatamicPayments\Support\Checkout;
 use Goldnead\StatamicPayments\Support\Fulfilment;
 use PHPUnit\Framework\Attributes\Test;
@@ -56,6 +58,41 @@ class CountingTest extends TestCase
         app(Fulfilment::class)->handle($payment->provider_id);
 
         $this->assertSame(1, $offer->fresh()->accepted_count);
+    }
+
+    #[Test]
+    public function a_redelivered_paid_event_counts_the_same_payment_once(): void
+    {
+        $offer = $this->offer();
+
+        $payment = app(Checkout::class)->start('offer:fruehling-upsell', ['email' => 'k@example.com'])->payment;
+        $this->gateway->markPaid($payment->provider_id);
+
+        // payments stellt „bezahlt" erneut zu, wenn ein anderer Zuhörer geworfen
+        // hat. Jede Zustellung liest die Zahlung frisch aus der Datenbank.
+        app(OfferAcceptance::class)->handle(new PaymentPaid($payment->fresh()));
+        app(OfferAcceptance::class)->handle(new PaymentPaid($payment->fresh()));
+        app(OfferAcceptance::class)->handle(new PaymentPaid($payment->fresh()));
+
+        $this->assertSame(1, $offer->fresh()->accepted_count);
+    }
+
+    #[Test]
+    public function two_different_payments_for_the_same_offer_count_twice(): void
+    {
+        $offer = $this->offer();
+
+        $ids = [];
+        // Zwei Käufer: dieselbe Adresse bekäme die noch offene Zahlung zurück.
+        foreach (['k@example.com', 'l@example.com'] as $email) {
+            $payment = app(Checkout::class)->start('offer:fruehling-upsell', ['email' => $email])->payment;
+            $ids[] = $payment->getKey();
+            $this->gateway->markPaid($payment->provider_id);
+            app(OfferAcceptance::class)->handle(new PaymentPaid($payment->fresh()));
+        }
+
+        $this->assertNotSame($ids[0], $ids[1]);
+        $this->assertSame(2, $offer->fresh()->accepted_count);
     }
 
     #[Test]
